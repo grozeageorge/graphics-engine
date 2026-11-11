@@ -1,4 +1,6 @@
-﻿namespace graphics_engine;
+using System.Drawing;
+
+namespace graphics_engine;
 
 /// <summary>
 /// Represents a 3D wireframe object defined by an indexed vertex buffer and edge connections,
@@ -6,6 +8,13 @@
 /// </summary>
 public class WireframeScene
 {
+    /// <summary>
+    /// The maximum allowed world Z-coordinate for any vertex in the scene,
+    /// ensuring all geometry remains strictly behind the screen plane (z &lt; 0).
+    /// </summary>
+    public const float MaxPupilGuardZ = 750f;
+    public const float MaxAllowedZ = MaxPupilGuardZ;
+
     /// <summary>
     /// The position of the viewer's pupil (center of projection) in front of the screen.
     /// </summary>
@@ -23,6 +32,11 @@ public class WireframeScene
     /// Gets the current center of gravity (centroid) of the transformed 3D vertices in world space.
     /// </summary>
     public Vector3 Centroid => GetCenterOfGravity();
+
+    /// <summary>
+    /// Gets the maximum Z-coordinate across all transformed vertices in world space.
+    /// </summary>
+    public float MaxZ => GetMaxZ();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WireframeScene"/> class with the specified geometry.
@@ -91,6 +105,52 @@ public class WireframeScene
     }
 
     /// <summary>
+    /// Gets the maximum Z-coordinate across all transformed vertices in world space.
+    /// </summary>
+    public float GetMaxZ()
+    {
+        if (_vertices.Count == 0)
+        {
+            return 0f;
+        }
+
+        var maxZ = float.NegativeInfinity;
+        foreach (var vertex in _vertices)
+        {
+            var p = _transform.ApplyToPoint(vertex);
+            if (p.Z > maxZ)
+            {
+                maxZ = p.Z;
+            }
+        }
+
+        return maxZ;
+    }
+
+    /// <summary>
+    /// Gets the minimum Z-coordinate across all transformed vertices in world space.
+    /// </summary>
+    public float GetMinZ()
+    {
+        if (_vertices.Count == 0)
+        {
+            return 0f;
+        }
+
+        var minZ = float.PositiveInfinity;
+        foreach (var vertex in _vertices)
+        {
+            var p = _transform.ApplyToPoint(vertex);
+            if (p.Z < minZ)
+            {
+                minZ = p.Z;
+            }
+        }
+
+        return minZ;
+    }
+
+    /// <summary>
     /// Translates the wireframe object in 3D space by the specified offsets.
     /// </summary>
     /// <param name="dx">Translation offset along the X-axis.</param>
@@ -141,17 +201,91 @@ public class WireframeScene
     }
 
     /// <summary>
-    /// Scales the wireframe object along the X, Y, and Z axes relative to its center of gravity.
+    /// Scales the scene geometry relative to its center of gravity.
+    /// Allows scaling through the screen plane (z = 0), guarded only before the observer pupil (z = 800).
     /// </summary>
-    /// <param name="sx">Scale factor along the X-axis.</param>
-    /// <param name="sy">Scale factor along the Y-axis.</param>
-    /// <param name="sz">Scale factor along the Z-axis.</param>
     public void Scale(float sx, float sy, float sz)
     {
+        // Reject non-positive or near-zero scaling factors
+        if (sx <= 0.001f || sy <= 0.001f || sz <= 0.001f)
+        {
+            return;
+        }
+
         var centroid = GetCenterOfGravity();
+
+        // Find the maximum delta Z above the centroid across all transformed vertices
+        var maxDeltaZ = 0f;
+        foreach (var vertex in _vertices)
+        {
+            var worldPoint = _transform.ApplyToPoint(vertex);
+            var deltaZ = worldPoint.Z - centroid.Z;
+            if (deltaZ > maxDeltaZ)
+            {
+                maxDeltaZ = deltaZ;
+            }
+        }
+
+        // If scaling expands along Z, ensure no vertex reaches or exceeds the pupil guard limit (750f)
+        if (sz > 1f && maxDeltaZ > 0f)
+        {
+            var allowedDeltaZ = MaxPupilGuardZ - centroid.Z;
+            if (allowedDeltaZ > 0f)
+            {
+                var maxAllowedSz = allowedDeltaZ / maxDeltaZ;
+                if (sz > maxAllowedSz)
+                {
+                    if (MathF.Abs(sx - sz) < 1e-4f && MathF.Abs(sy - sz) < 1e-4f)
+                    {
+                        sx = maxAllowedSz;
+                        sy = maxAllowedSz;
+                    }
+                    sz = maxAllowedSz;
+                }
+            }
+            else
+            {
+                sz = 1f;
+                if (MathF.Abs(sx - sz) < 1e-4f && MathF.Abs(sy - sz) < 1e-4f)
+                {
+                    sx = 1f;
+                    sy = 1f;
+                }
+            }
+        }
+
+        if (sx <= 0.001f || sy <= 0.001f || sz <= 0.001f)
+        {
+            return;
+        }
 
         _transform.Translate(-centroid.X, -centroid.Y, -centroid.Z)
             .Scale(sx, sy, sz)
             .Translate(centroid.X, centroid.Y, centroid.Z);
+    }
+
+    public List<(Vector3 Start, Vector3 End)> GetClippedProjectedEdges()
+    {
+        var lines = new List<(Vector3 Start, Vector3 End)>();
+
+        foreach (var edge in Edges)
+        {
+            if (edge.StartIndex >= 0 && edge.StartIndex < _vertices.Count &&
+                edge.EndIndex >= 0 && edge.EndIndex < _vertices.Count)
+            {
+                var startVertex = _transform.ApplyToPoint(_vertices[edge.StartIndex]);
+                var endVertex = _transform.ApplyToPoint(_vertices[edge.EndIndex]);
+
+                if (LineClipper.ClipSegment(startVertex, endVertex, out var clippedStart, out var clippedEnd))
+                {
+                    var projectedStart = ProjectPointPerspective(clippedStart);
+                    var projectedEnd = ProjectPointPerspective(clippedEnd);
+                    
+                    lines.Add((projectedStart, projectedEnd));
+                }
+            }
+        }
+
+        return lines;
     }
 }

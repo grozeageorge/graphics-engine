@@ -10,10 +10,10 @@ namespace graphics_engine;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private static readonly Brush ActiveBackgroundBrush = CreateFrozenBrush(Color.FromRgb(0x00, 0x7A, 0xCC));
-    private static readonly Brush ActiveBorderBrush = CreateFrozenBrush(Color.FromRgb(0x00, 0xBC, 0xD4));
-    private static readonly Brush InactiveBackgroundBrush = CreateFrozenBrush(Color.FromRgb(0x2A, 0x2A, 0x2A));
-    private static readonly Brush InactiveBorderBrush = CreateFrozenBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush ActiveBackgroundBrush = ViewportResources.CreateFrozenBrush(Color.FromRgb(0x00, 0x7A, 0xCC));
+    private static readonly Brush ActiveBorderBrush = ViewportResources.CreateFrozenBrush(Color.FromRgb(0x00, 0xBC, 0xD4));
+    private static readonly Brush InactiveBackgroundBrush = ViewportResources.CreateFrozenBrush(Color.FromRgb(0x2A, 0x2A, 0x2A));
+    private static readonly Brush InactiveBorderBrush = ViewportResources.CreateFrozenBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF));
 
     public MainWindow()
     {
@@ -58,6 +58,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnControlsExpanderHeaderMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        ControlsExpander.IsExpanded = !ControlsExpander.IsExpanded;
+        Viewport.Focus();
+        e.Handled = true;
+    }
+
+    private void OnControlsExpanderToggled(object sender, RoutedEventArgs e)
+    {
+        Viewport.Focus();
+    }
+
     private void UpdateModeButtons()
     {
         SetButtonVisual(BtnView, Viewport.Mode == TransformMode.None);
@@ -72,7 +84,7 @@ public partial class MainWindow : Window
 
         btn.Background = isActive ? ActiveBackgroundBrush : InactiveBackgroundBrush;
         btn.BorderBrush = isActive ? ActiveBorderBrush : InactiveBorderBrush;
-        btn.Foreground = isActive ? Brushes.White : CreateFrozenBrush(Color.FromRgb(0xE0, 0xE0, 0xE0));
+        btn.Foreground = isActive ? Brushes.White : ViewportResources.CreateFrozenBrush(Color.FromRgb(0xE0, 0xE0, 0xE0));
         btn.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
     }
 
@@ -87,12 +99,5 @@ public partial class MainWindow : Window
         {
             CentroidText.Text = "(0.00, 0.00, 0.00)";
         }
-    }
-
-    private static Brush CreateFrozenBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 }

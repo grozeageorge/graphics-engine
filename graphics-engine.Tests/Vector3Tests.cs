@@ -1,9 +1,7 @@
-﻿
-
-namespace graphics_engine.Tests;
+﻿namespace graphics_engine.Tests;
 
 /// <summary>
-/// State-based NUnit test suite for <see cref="Vector3"/> testing addition, scalar multiplication (both orders),
+/// State-based NUnit test suite for <see cref="Vector3"/> testing addition, subtraction, scalar multiplication,
 /// zero vector properties, conversions, and formatting.
 /// </summary>
 [TestFixture]
@@ -69,6 +67,35 @@ public class Vector3Tests
         Assert.That(sum.X, Is.EqualTo(ex).Within(Tolerance));
         Assert.That(sum.Y, Is.EqualTo(ey).Within(Tolerance));
         Assert.That(sum.Z, Is.EqualTo(ez).Within(Tolerance));
+    }
+
+    [Test]
+    [TestCase(5f, 7f, 9f, 4f, 5f, 6f, 1f, 2f, 3f)]
+    [TestCase(0f, 0f, 0f, 1f, -2f, 3f, -1f, 2f, -3f)]
+    public void Subtraction_ComponentWise_YieldsExpectedDifference(
+        float ax, float ay, float az,
+        float bx, float by, float bz,
+        float ex, float ey, float ez)
+    {
+        var a = new Vector3(ax, ay, az);
+        var b = new Vector3(bx, by, bz);
+
+        var diff = a - b;
+
+        Assert.That(diff.X, Is.EqualTo(ex).Within(Tolerance));
+        Assert.That(diff.Y, Is.EqualTo(ey).Within(Tolerance));
+        Assert.That(diff.Z, Is.EqualTo(ez).Within(Tolerance));
+    }
+
+    [Test]
+    public void Negation_InvertsAllComponents()
+    {
+        var v = new Vector3(1.5f, -2.5f, 3f);
+        var neg = -v;
+
+        Assert.That(neg.X, Is.EqualTo(-1.5f).Within(Tolerance));
+        Assert.That(neg.Y, Is.EqualTo(2.5f).Within(Tolerance));
+        Assert.That(neg.Z, Is.EqualTo(-3f).Within(Tolerance));
     }
 
     [Test]

@@ -1,4 +1,4 @@
-﻿using System.Threading;
+using System.Threading;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -18,11 +18,13 @@ public class EngineViewportTests
 
         Assert.That(viewport.Mode, Is.EqualTo(TransformMode.None));
         Assert.That(viewport.TransformMode, Is.EqualTo(TransformMode.None));
+        Assert.That(viewport.HoveredAxis, Is.EqualTo(GizmoAxis.None));
+        Assert.That(viewport.ActiveAxis, Is.EqualTo(GizmoAxis.None));
         Assert.That(viewport.DrawingVisual, Is.Not.Null);
     }
 
     [Test]
-    public void InitializeScene_CreatesCubeCenteredInFrontOfPupil()
+    public void InitializeScene_CreatesSceneCenteredInFrontOfPupil()
     {
         var viewport = new EngineViewport
         {
@@ -36,9 +38,9 @@ public class EngineViewportTests
         var centroid = viewport.Scene!.Centroid;
 
         Assert.That(centroid.X, Is.EqualTo(400f).Within(Tolerance));
-        Assert.That(centroid.Y, Is.EqualTo(300f).Within(Tolerance));
-        Assert.That(centroid.Z, Is.EqualTo(-400f).Within(Tolerance));
-        Assert.That(viewport.Scene.Edges.Count, Is.EqualTo(12));
+        Assert.That(centroid.Y, Is.EqualTo(316.3636f).Within(1e-3f));
+        Assert.That(centroid.Z, Is.EqualTo(-318.1818f).Within(1e-3f));
+        Assert.That(viewport.Scene.Edges.Count, Is.EqualTo(29));
     }
 
     [Test]
@@ -59,16 +61,19 @@ public class EngineViewportTests
 
         // 2. Translate mode (Gizmo rendered)
         viewport.Mode = TransformMode.Translate;
+        viewport.HoveredAxis = GizmoAxis.X;
         viewport.RenderFrame();
         Assert.That(viewport.DrawingVisual.Drawing, Is.Not.Null);
 
         // 3. Rotate mode (Gizmo rendered)
         viewport.Mode = TransformMode.Rotate;
+        viewport.ActiveAxis = GizmoAxis.Y;
         viewport.RenderFrame();
         Assert.That(viewport.DrawingVisual.Drawing, Is.Not.Null);
 
         // 4. Scale mode (Gizmo rendered)
         viewport.Mode = TransformMode.Scale;
+        viewport.HoveredAxis = GizmoAxis.Z;
         viewport.RenderFrame();
         Assert.That(viewport.DrawingVisual.Drawing, Is.Not.Null);
     }
@@ -83,6 +88,19 @@ public class EngineViewportTests
 
         viewport.Mode = TransformMode.Scale;
         Assert.That(viewport.TransformMode, Is.EqualTo(TransformMode.Scale));
+    }
+
+    [Test]
+    public void ModeChange_ResetsHoveredAndActiveAxes()
+    {
+        var viewport = new EngineViewport();
+        viewport.HoveredAxis = GizmoAxis.X;
+        viewport.ActiveAxis = GizmoAxis.Y;
+
+        viewport.Mode = TransformMode.Translate;
+
+        Assert.That(viewport.HoveredAxis, Is.EqualTo(GizmoAxis.None));
+        Assert.That(viewport.ActiveAxis, Is.EqualTo(GizmoAxis.None));
     }
 
     [Test]
@@ -104,7 +122,7 @@ public class EngineViewportTests
     }
 
     [Test]
-    public void HandleKeyDown_ArrowKeysAndPageKeys_TranslateScene()
+    public void HandleKeyDown_ArrowKeys_TranslateScene()
     {
         var viewport = new EngineViewport
         {
@@ -127,17 +145,29 @@ public class EngineViewportTests
 
         viewport.HandleKeyDown(Key.Up);
         Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+    }
 
-        // Page keys
-        viewport.HandleKeyDown(Key.PageUp);
-        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z + 20f).Within(Tolerance));
+    [Test]
+    public void HandleKeyDown_PageKeys_AreIgnored()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400
+        };
+        viewport.InitializeScene();
 
-        viewport.HandleKeyDown(Key.PageDown);
+        var initialCentroid = viewport.Scene!.Centroid;
+
+        Assert.That(viewport.HandleKeyDown(Key.PageUp), Is.False);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+
+        Assert.That(viewport.HandleKeyDown(Key.PageDown), Is.False);
         Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
     }
 
     [Test]
-    public void ApplyMouseDrag_TranslateMode_TranslatesScene()
+    public void ApplyMouseDrag_TranslateMode_FreeDrag_TranslatesScene()
     {
         var viewport = new EngineViewport
         {
@@ -151,12 +181,12 @@ public class EngineViewportTests
         viewport.ApplyMouseDrag(15f, -25f);
 
         Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X + 15f).Within(Tolerance));
-        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y - 25f).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y + 25f).Within(Tolerance));
         Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
     }
 
     [Test]
-    public void ApplyMouseDrag_RotateMode_RotatesAroundCentroid()
+    public void ApplyMouseDrag_RotateMode_FreeDrag_RotatesAroundCentroid()
     {
         var viewport = new EngineViewport
         {
@@ -176,7 +206,7 @@ public class EngineViewportTests
     }
 
     [Test]
-    public void ApplyMouseDrag_ScaleMode_ScalesAroundCentroid()
+    public void ApplyMouseDrag_ScaleMode_FreeDrag_ScalesAroundCentroid()
     {
         var viewport = new EngineViewport
         {
@@ -193,6 +223,192 @@ public class EngineViewportTests
         Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
         Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
         Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+    }
+
+    [Test]
+    public void HitTestGizmo_TranslateMode_DetectsHandles()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 800,
+            Height = 600,
+            Mode = TransformMode.Translate
+        };
+        viewport.InitializeScene();
+
+        var centroid = viewport.Scene!.Centroid;
+
+        // X-handle tip
+        var xTipProj = viewport.Scene.ProjectPointPerspective(centroid + new Vector3(65f, 0f, 0f));
+        Assert.That(viewport.HitTestGizmo(new Point(xTipProj.X, xTipProj.Y)), Is.EqualTo(GizmoAxis.X));
+
+        // Y-handle tip
+        var yTipProj = viewport.Scene.ProjectPointPerspective(centroid + new Vector3(0f, 65f, 0f));
+        Assert.That(viewport.HitTestGizmo(new Point(yTipProj.X, yTipProj.Y)), Is.EqualTo(GizmoAxis.Y));
+
+        // Away from any handle
+        Assert.That(viewport.HitTestGizmo(new Point(10, 10)), Is.EqualTo(GizmoAxis.None));
+    }
+
+    [Test]
+    public void HitTestGizmo_RotateMode_DetectsOrbitRings()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 800,
+            Height = 600,
+            Mode = TransformMode.Rotate
+        };
+        viewport.InitializeScene();
+
+        var centroid = viewport.Scene!.Centroid;
+
+        // Point on Ox ring (YZ-plane, 55f radius along Y)
+        var oxPointProj = viewport.Scene.ProjectPointPerspective(centroid + new Vector3(0f, 55f, 0f));
+        Assert.That(viewport.HitTestGizmo(new Point(oxPointProj.X, oxPointProj.Y)), Is.EqualTo(GizmoAxis.X));
+
+        // Point on Oy ring (XZ-plane, 55f radius along X)
+        var oyPointProj = viewport.Scene.ProjectPointPerspective(centroid + new Vector3(55f, 0f, 0f));
+        Assert.That(viewport.HitTestGizmo(new Point(oyPointProj.X, oyPointProj.Y)), Is.EqualTo(GizmoAxis.Y));
+
+        // Away from rings
+        Assert.That(viewport.HitTestGizmo(new Point(10, 10)), Is.EqualTo(GizmoAxis.None));
+    }
+
+    [Test]
+    public void ApplyAxisDrag_TranslateMode_LocksToSingleAxis()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400,
+            Mode = TransformMode.Translate
+        };
+        viewport.InitializeScene();
+
+        var initialCentroid = viewport.Scene!.Centroid;
+
+        // 1. Drag with locked X-axis
+        viewport.ActiveAxis = GizmoAxis.X;
+        viewport.ApplyMouseDrag(25f, -30f);
+
+        Assert.That(viewport.Scene.Centroid.X, Is.GreaterThan(initialCentroid.X));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+
+        // 2. Drag with locked Y-axis
+        var afterX = viewport.Scene.Centroid;
+        viewport.ActiveAxis = GizmoAxis.Y;
+        viewport.ApplyMouseDrag(50f, 20f);
+
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(afterX.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.LessThan(afterX.Y));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(afterX.Z).Within(Tolerance));
+
+        // 3. Drag with locked Z-axis
+        var afterY = viewport.Scene.Centroid;
+        viewport.ActiveAxis = GizmoAxis.Z;
+        viewport.ApplyMouseDrag(50f, -20f);
+
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(afterY.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(afterY.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.GreaterThan(afterY.Z));
+    }
+
+    [Test]
+    public void ApplyAxisDrag_RotateMode_RotatesAroundCentroid()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400,
+            Mode = TransformMode.Rotate
+        };
+        viewport.InitializeScene();
+
+        var initialCentroid = viewport.Scene!.Centroid;
+
+        // Drag X ring
+        viewport.ActiveAxis = GizmoAxis.X;
+        viewport.ApplyMouseDrag(0f, 20f);
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+
+        // Drag Y ring
+        viewport.ActiveAxis = GizmoAxis.Y;
+        viewport.ApplyMouseDrag(20f, 0f);
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+
+        // Drag Z ring
+        viewport.ActiveAxis = GizmoAxis.Z;
+        viewport.ApplyMouseDrag(20f, 0f);
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+    }
+
+    [Test]
+    public void ApplyAxisDrag_ScaleMode_ScalesOnlyActiveAxis()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400,
+            Mode = TransformMode.Scale
+        };
+        viewport.InitializeScene();
+
+        var initialCentroid = viewport.Scene!.Centroid;
+
+        // Lock X-axis and scale up
+        viewport.ActiveAxis = GizmoAxis.X;
+        viewport.ApplyMouseDrag(50f, 0f);
+
+        // Centroid stays invariant during scaling
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+    }
+
+    [Test]
+    public void ApplyAxisDrag_ScaleModeZ_ClampsAtMaxPupilGuardZ()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400,
+            Mode = TransformMode.Scale
+        };
+        viewport.InitializeScene();
+
+        // Lock Z-axis and attempt massive scale up
+        viewport.ActiveAxis = GizmoAxis.Z;
+        viewport.ApplyMouseDrag(0f, -2500f);
+
+        Assert.That(viewport.Scene!.GetMaxZ(), Is.LessThanOrEqualTo(WireframeScene.MaxPupilGuardZ + 1e-3f));
+        Assert.That(viewport.Scene.GetMaxZ(), Is.EqualTo(WireframeScene.MaxPupilGuardZ).Within(1e-3f));
+    }
+
+    [Test]
+    public void ApplyMouseDrag_ScaleMode_FreeDrag_ClampsAtMaxPupilGuardZ()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400,
+            Mode = TransformMode.Scale
+        };
+        viewport.InitializeScene();
+
+        // Free drag scale with huge magnitude
+        viewport.ActiveAxis = GizmoAxis.None;
+        viewport.ApplyMouseDrag(1500f, -1500f);
+
+        Assert.That(viewport.Scene!.GetMaxZ(), Is.LessThanOrEqualTo(WireframeScene.MaxPupilGuardZ + 1e-3f));
+        Assert.That(viewport.Scene.GetMaxZ(), Is.EqualTo(WireframeScene.MaxPupilGuardZ).Within(1e-3f));
     }
 
     [Test]
@@ -214,5 +430,31 @@ public class EngineViewportTests
 
         viewport.ApplyMouseDrag(10f, 10f);
         Assert.That(eventCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void TranslateScene_ZAxisClamping_PreventsCentroidExceedingMaxZ()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400
+        };
+        viewport.InitializeScene();
+
+        // Initial centroid Z is around -318.18f
+        Assert.That(viewport.Scene!.Centroid.Z, Is.EqualTo(-318.1818f).Within(1e-3f));
+
+        // Attempt to move towards the screen by +1200f (-318.18 + 1200 = 881.82 > 700)
+        viewport.TranslateScene(0f, 0f, 1200f);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(EngineViewport.MaxCentroidZ).Within(Tolerance));
+
+        // Further attempts to move closer along +Z should be blocked
+        viewport.TranslateScene(0f, 0f, 50f);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(EngineViewport.MaxCentroidZ).Within(Tolerance));
+
+        // Moving back away from the screen (-Z) should always be permitted
+        viewport.TranslateScene(0f, 0f, -50f);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(EngineViewport.MaxCentroidZ - 50f).Within(Tolerance));
     }
 }

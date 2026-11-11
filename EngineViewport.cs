@@ -5,28 +5,30 @@ using System.Windows.Media;
 namespace graphics_engine;
 
 /// <summary>
-/// A high-performance WPF viewport control rendering a 3D wireframe scene using low-level <see cref="DrawingVisual"/> and immediate-mode drawing.
+/// A high-performance WPF viewport control hosting a 3D wireframe scene using immediate-mode <see cref="DrawingVisual"/> rendering.
+/// Focuses strictly on visual hosting, input dispatch, and transform coordination.
 /// </summary>
 public class EngineViewport : FrameworkElement
 {
     private const float DefaultCubeSize = 180f;
     private const float DefaultCubeZ = -400f;
-    private const float GizmoLength = 60f;
     private const float KeyPanStep = 10f;
-    private const float KeyZStep = 20f;
     private const float WheelZStep = 25f;
 
-    private static readonly Brush BackgroundBrush = CreateFrozenBrush(Color.FromRgb(0x1E, 0x1E, 0x1E));
-    private static readonly Pen WireframePen = CreateFrozenPen(Color.FromRgb(0x00, 0xBC, 0xD4), 1.5);
-    private static readonly Pen XAxisPen = CreateFrozenPen(Colors.Red, 2.5);
-    private static readonly Pen YAxisPen = CreateFrozenPen(Colors.LimeGreen, 2.5);
-    private static readonly Pen ZAxisPen = CreateFrozenPen(Colors.DodgerBlue, 2.5);
+    /// <summary>
+    /// The maximum allowed Z position for the scene centroid (strictly behind the screen z &lt; 0)
+    /// to prevent the object from piercing the screen plane (z = 0) or the observer (z = 800).
+    /// </summary>
+    public const float MaxCentroidZ = 700f;
 
     private readonly DrawingVisual _drawingVisual = new();
+    private readonly TransformGizmo _gizmo = new();
     private WireframeScene? _scene;
 
     private bool _isDragging;
     private Point _lastMousePosition;
+    private GizmoAxis _hoveredAxis = GizmoAxis.None;
+    private GizmoAxis _activeAxis = GizmoAxis.None;
 
     /// <summary>
     /// Occurs when the scene transforms change or the viewport re-renders, providing updated centroid information.
@@ -61,6 +63,32 @@ public class EngineViewport : FrameworkElement
     }
 
     /// <summary>
+    /// Gets or sets the axis currently hovered by the mouse pointer.
+    /// </summary>
+    public GizmoAxis HoveredAxis
+    {
+        get => _hoveredAxis;
+        set
+        {
+            _hoveredAxis = value;
+            RenderFrame();
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the axis currently active / locked for dragging.
+    /// </summary>
+    public GizmoAxis ActiveAxis
+    {
+        get => _activeAxis;
+        set
+        {
+            _activeAxis = value;
+            RenderFrame();
+        }
+    }
+
+    /// <summary>
     /// Gets or sets the active 3D wireframe scene rendered in the viewport.
     /// </summary>
     public WireframeScene? Scene
@@ -90,7 +118,7 @@ public class EngineViewport : FrameworkElement
         AddVisualChild(_drawingVisual);
         AddLogicalChild(_drawingVisual);
 
-        Loaded += OnLoaded;
+        Loaded += (_, _) => EnsureSceneInitialized();
         SizeChanged += OnSizeChanged;
     }
 
@@ -98,15 +126,8 @@ public class EngineViewport : FrameworkElement
     protected override int VisualChildrenCount => 1;
 
     /// <inheritdoc/>
-    protected override Visual GetVisualChild(int index)
-    {
-        if (index != 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(index));
-        }
-
-        return _drawingVisual;
-    }
+    protected override Visual GetVisualChild(int index) =>
+        index == 0 ? _drawingVisual : throw new ArgumentOutOfRangeException(nameof(index));
 
     /// <inheritdoc/>
     protected override Size MeasureOverride(Size availableSize)
@@ -116,14 +137,9 @@ public class EngineViewport : FrameworkElement
         return new Size(width, height);
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        EnsureSceneInitialized();
-    }
-
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (e.NewSize.Width > 0 && e.NewSize.Height > 0)
+        if (e.NewSize is { Width: > 0, Height: > 0 })
         {
             if (_scene == null)
             {
@@ -140,6 +156,9 @@ public class EngineViewport : FrameworkElement
     {
         if (d is EngineViewport viewport)
         {
+            viewport._hoveredAxis = GizmoAxis.None;
+            viewport._activeAxis = GizmoAxis.None;
+            viewport.Cursor = Cursors.Arrow;
             viewport.RenderFrame();
             viewport.SceneChanged?.Invoke(viewport, EventArgs.Empty);
         }
@@ -199,21 +218,13 @@ public class EngineViewport : FrameworkElement
                 TranslateScene(0f, KeyPanStep, 0f);
                 return true;
 
-            case Key.PageUp:
-                TranslateScene(0f, 0f, KeyZStep);
-                return true;
-
-            case Key.PageDown:
-                TranslateScene(0f, 0f, -KeyZStep);
-                return true;
-
             default:
                 return false;
         }
     }
 
     /// <summary>
-    /// Begins mouse drag operations and captures mouse focus.
+    /// Begins mouse drag operations, captures mouse focus, and detects clicked gizmo axis handles.
     /// </summary>
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -222,12 +233,15 @@ public class EngineViewport : FrameworkElement
 
         _isDragging = true;
         _lastMousePosition = e.GetPosition(this);
+        _activeAxis = Mode != TransformMode.None ? HitTestGizmo(_lastMousePosition) : GizmoAxis.None;
+
         CaptureMouse();
+        RenderFrame();
         e.Handled = true;
     }
 
     /// <summary>
-    /// Ends mouse drag operations and releases mouse capture.
+    /// Ends mouse drag operations, releases mouse capture, and resets the active gizmo axis.
     /// </summary>
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
@@ -236,36 +250,82 @@ public class EngineViewport : FrameworkElement
         if (_isDragging)
         {
             _isDragging = false;
+            _activeAxis = GizmoAxis.None;
             ReleaseMouseCapture();
+
+            _hoveredAxis = Mode != TransformMode.None ? HitTestGizmo(e.GetPosition(this)) : GizmoAxis.None;
+            Cursor = _hoveredAxis != GizmoAxis.None ? Cursors.Hand : Cursors.Arrow;
+
+            RenderFrame();
             e.Handled = true;
         }
     }
 
     /// <summary>
-    /// Handles mouse drag movement according to the active transform mode.
+    /// Handles mouse movement for hover hit-testing and axis-constrained or free transformations.
     /// </summary>
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
 
-        if (!_isDragging || _scene == null)
+        if (_scene == null)
         {
             return;
         }
 
         var currentPosition = e.GetPosition(this);
+
+        if (!_isDragging)
+        {
+            if (Mode != TransformMode.None)
+            {
+                var hitAxis = HitTestGizmo(currentPosition);
+                if (hitAxis != _hoveredAxis)
+                {
+                    _hoveredAxis = hitAxis;
+                    Cursor = _hoveredAxis != GizmoAxis.None ? Cursors.Hand : Cursors.Arrow;
+                    RenderFrame();
+                }
+            }
+            return;
+        }
+
         var delta = currentPosition - _lastMousePosition;
         _lastMousePosition = currentPosition;
 
-        var dx = (float)delta.X;
-        var dy = (float)delta.Y;
-
-        ApplyMouseDrag(dx, dy);
+        ApplyMouseDrag((float)delta.X, (float)delta.Y);
         e.Handled = true;
     }
 
     /// <summary>
-    /// Applies a mouse drag delta according to the current mode.
+    /// Resets the hover state when the mouse cursor leaves the viewport boundaries.
+    /// </summary>
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+
+        if (!_isDragging && _hoveredAxis != GizmoAxis.None)
+        {
+            _hoveredAxis = GizmoAxis.None;
+            Cursor = Cursors.Arrow;
+            RenderFrame();
+        }
+    }
+
+    /// <summary>
+    /// Handles mouse wheel scrolling to adjust Z translation.
+    /// </summary>
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnMouseWheel(e);
+
+        var dz = (e.Delta / 120f) * WheelZStep;
+        TranslateScene(0f, 0f, dz);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Applies a mouse drag delta according to the current mode and active locked axis.
     /// </summary>
     /// <param name="dx">Delta X in pixels.</param>
     /// <param name="dy">Delta Y in pixels.</param>
@@ -276,23 +336,29 @@ public class EngineViewport : FrameworkElement
             return;
         }
 
+        if (_activeAxis != GizmoAxis.None)
+        {
+            ApplyAxisDrag(_activeAxis, dx, dy);
+            return;
+        }
+
+        // Generic free drag when no axis is locked
         switch (Mode)
         {
             case TransformMode.Translate:
-                _scene.Translate(dx, dy, 0f);
+                _scene.Translate(dx, -dy, 0f);
                 RenderFrame();
                 SceneChanged?.Invoke(this, EventArgs.Empty);
                 break;
 
             case TransformMode.Rotate:
                 _scene.RotateOy(dx * 0.5f);
-                _scene.RotateOx(-dy * 0.5f);
+                _scene.RotateOx(dy * 0.5f);
                 RenderFrame();
                 SceneChanged?.Invoke(this, EventArgs.Empty);
                 break;
 
             case TransformMode.Scale:
-                // Dragging right/down scales up; dragging left/up scales down
                 var delta = dx - dy;
                 var factor = 1f + (delta * 0.01f);
                 if (factor > 0.001f)
@@ -310,19 +376,89 @@ public class EngineViewport : FrameworkElement
     }
 
     /// <summary>
-    /// Handles mouse wheel scrolling to adjust Z translation.
+    /// Applies an axis-locked drag along the specified <paramref name="axis"/>.
     /// </summary>
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    /// <param name="axis">The locked gizmo axis.</param>
+    /// <param name="dx">Delta X in pixels.</param>
+    /// <param name="dy">Delta Y in pixels.</param>
+    public void ApplyAxisDrag(GizmoAxis axis, float dx, float dy)
     {
-        base.OnMouseWheel(e);
+        if (_scene == null || axis == GizmoAxis.None)
+        {
+            return;
+        }
 
-        var dz = (e.Delta / 120f) * WheelZStep;
-        TranslateScene(0f, 0f, dz);
-        e.Handled = true;
+        var dir = GetAxisScreenDirection(axis);
+        var proj = dx * dir.X + dy * dir.Y;
+
+        switch (Mode)
+        {
+            case TransformMode.Translate:
+                switch (axis)
+                {
+                    case GizmoAxis.X:
+                        _scene.Translate(proj, 0f, 0f);
+                        break;
+                    case GizmoAxis.Y:
+                        // dir.Y is negative for upward tip, so dragging down (dy > 0) yields proj < 0,
+                        // translating 3D Y negatively (downward on screen)
+                        _scene.Translate(0f, proj, 0f);
+                        break;
+                    case GizmoAxis.Z:
+                        TranslateScene(0f, 0f, proj);
+                        break;
+                }
+                RenderFrame();
+                SceneChanged?.Invoke(this, EventArgs.Empty);
+                break;
+
+            case TransformMode.Rotate:
+                switch (axis)
+                {
+                    case GizmoAxis.X:
+                        _scene.RotateOx((dy != 0f ? dy : -dx) * 0.5f);
+                        break;
+                    case GizmoAxis.Y:
+                        _scene.RotateOy((dx != 0f ? dx : dy) * 0.5f);
+                        break;
+                    case GizmoAxis.Z:
+                        _scene.RotateOz((dx != 0f ? dx : -dy) * 0.5f);
+                        break;
+                }
+                RenderFrame();
+                SceneChanged?.Invoke(this, EventArgs.Empty);
+                break;
+
+            case TransformMode.Scale:
+                var scaleFactor = 1f + (proj * 0.01f);
+                if (scaleFactor > 0.001f)
+                {
+                    switch (axis)
+                    {
+                        case GizmoAxis.X:
+                            _scene.Scale(scaleFactor, 1f, 1f);
+                            break;
+                        case GizmoAxis.Y:
+                            _scene.Scale(1f, scaleFactor, 1f);
+                            break;
+                        case GizmoAxis.Z:
+                            _scene.Scale(1f, 1f, scaleFactor);
+                            break;
+                    }
+                    RenderFrame();
+                    SceneChanged?.Invoke(this, EventArgs.Empty);
+                }
+                break;
+
+            case TransformMode.None:
+            default:
+                break;
+        }
     }
 
     /// <summary>
     /// Translates the scene along the given offsets and updates rendering and state.
+    /// Guards Z translation so the scene centroid does not exceed <see cref="MaxCentroidZ"/>.
     /// </summary>
     public void TranslateScene(float dx, float dy, float dz)
     {
@@ -331,10 +467,25 @@ public class EngineViewport : FrameworkElement
             return;
         }
 
+        if (dz > 0f && _scene.Centroid.Z + dz > MaxCentroidZ)
+        {
+            dz = MathF.Max(0f, MaxCentroidZ - _scene.Centroid.Z);
+        }
+
         _scene.Translate(dx, dy, dz);
         RenderFrame();
         SceneChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>
+    /// Performs screen-space hit-testing of gizmo handles against a 2D mouse position.
+    /// </summary>
+    public GizmoAxis HitTestGizmo(Point mousePosition) => _gizmo.HitTest(mousePosition, _scene, Mode);
+
+    /// <summary>
+    /// Computes the normalized 2D screen direction vector of the given 3D axis.
+    /// </summary>
+    public (float X, float Y) GetAxisScreenDirection(GizmoAxis axis) => _gizmo.GetAxisScreenDirection(axis, _scene);
 
     /// <summary>
     /// Ensures a default wireframe scene is initialized centered in front of the viewer pupil.
@@ -360,10 +511,15 @@ public class EngineViewport : FrameworkElement
             return;
         }
 
-        var centerX = width / 2f;
-        var centerY = height / 2f;
+        var (vertices, edges) = MeshFactory.CreateHouse(
+            width / 2f,
+            height / 2f,
+            DefaultCubeZ,
+            200f,
+            160f,
+            300f
+        );
 
-        var (vertices, edges) = MeshFactory.CreateCube(centerX, centerY, DefaultCubeZ, DefaultCubeSize);
         _scene = new WireframeScene(width, height, vertices, edges);
         RenderFrame();
         SceneChanged?.Invoke(this, EventArgs.Empty);
@@ -384,106 +540,42 @@ public class EngineViewport : FrameworkElement
 
         using var dc = _drawingVisual.RenderOpen();
 
-        // a) Clear the background to a dark modern editor grey (#1E1E1E)
-        dc.DrawRectangle(BackgroundBrush, null, new Rect(0, 0, width, height));
+        // 1. Clear background
+        dc.DrawRectangle(ViewportResources.BackgroundBrush, null, new Rect(0, 0, width, height));
 
         if (_scene == null)
         {
             return;
         }
-
-        // b) Project the scene vertices with _scene.ProjectScenePerspective()
-        var projectedVertices = _scene.ProjectScenePerspective();
-
-        // c) Draw all wireframe edges connecting the projected vertices
-        foreach (var edge in _scene.Edges)
+        
+        // 2. Clip each edge in 3D against the screen plan, project and draw
+        var visibleEdges = _scene.GetClippedProjectedEdges();
+        
+        foreach (var (start, end) in visibleEdges)
         {
-            if (edge.StartIndex >= 0 && edge.StartIndex < projectedVertices.Count &&
-                edge.EndIndex >= 0 && edge.EndIndex < projectedVertices.Count)
-            {
-                var p1 = projectedVertices[edge.StartIndex];
-                var p2 = projectedVertices[edge.EndIndex];
-                dc.DrawLine(WireframePen, new Point(p1.X, p1.Y), new Point(p2.X, p2.Y));
-            }
+            dc.DrawLine(ViewportResources.WireframePen,
+                new Point(start.X, start.Y),
+                new Point(end.X, end.Y));
         }
 
-        // d) If mode is not None, project and draw a 3D Transform Gizmo at the centroid (Red = +X, Green = +Y, Blue = +Z)
+        // 3. Project and draw mode-specific 3D Transform Gizmo at the centroid
         if (Mode != TransformMode.None)
         {
-            DrawGizmo(dc, _scene);
+            _gizmo.Draw(dc, _scene, Mode, _activeAxis, _hoveredAxis);
         }
-    }
-
-    /// <summary>
-    /// Projects and draws the 3D transform gizmo at the scene centroid.
-    /// </summary>
-    private static void DrawGizmo(DrawingContext dc, WireframeScene scene)
-    {
-        var centroid = scene.Centroid;
-
-        var originProj = scene.ProjectPointPerspective(centroid);
-        var xProj = scene.ProjectPointPerspective(new Vector3(centroid.X + GizmoLength, centroid.Y, centroid.Z));
-        var yProj = scene.ProjectPointPerspective(new Vector3(centroid.X, centroid.Y + GizmoLength, centroid.Z));
-        var zProj = scene.ProjectPointPerspective(new Vector3(centroid.X, centroid.Y, centroid.Z + GizmoLength));
-
-        var originPoint = new Point(originProj.X, originProj.Y);
-        var xPoint = new Point(xProj.X, xProj.Y);
-        var yPoint = new Point(yProj.X, yProj.Y);
-        var zPoint = new Point(zProj.X, zProj.Y);
-
-        // Red = +X axis
-        dc.DrawLine(XAxisPen, originPoint, xPoint);
-
-        // Green = +Y axis
-        dc.DrawLine(YAxisPen, originPoint, yPoint);
-
-        // Blue = +Z axis
-        dc.DrawLine(ZAxisPen, originPoint, zPoint);
     }
 
     private float GetCurrentWidth()
     {
-        if (ActualWidth > 0)
-        {
-            return (float)ActualWidth;
-        }
-
-        if (!double.IsNaN(Width) && Width > 0)
-        {
-            return (float)Width;
-        }
-
+        if (ActualWidth > 0) return (float)ActualWidth;
+        if (!double.IsNaN(Width) && Width > 0) return (float)Width;
         return 0f;
     }
 
     private float GetCurrentHeight()
     {
-        if (ActualHeight > 0)
-        {
-            return (float)ActualHeight;
-        }
-
-        if (!double.IsNaN(Height) && Height > 0)
-        {
-            return (float)Height;
-        }
-
+        if (ActualHeight > 0) return (float)ActualHeight;
+        if (!double.IsNaN(Height) && Height > 0) return (float)Height;
         return 0f;
-    }
-
-    private static Brush CreateFrozenBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
-
-    private static Pen CreateFrozenPen(Color color, double thickness)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        var pen = new Pen(brush, thickness);
-        pen.Freeze();
-        return pen;
     }
 }

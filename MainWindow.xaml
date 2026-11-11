@@ -69,34 +69,36 @@
             </StackPanel>
         </Border>
 
-        <!-- Floating Semi-Transparent HUD Overlay: Bottom-Left Control Instructions List -->
+        <!-- Floating Semi-Transparent HUD Overlay: Bottom-Left Collapsible Controls & Shortcuts -->
         <Border HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                Margin="18" Padding="14,10"
+                Margin="18" Padding="12,8"
                 CornerRadius="8"
                 Background="#B3181818"
                 BorderBrush="#33FFFFFF"
                 BorderThickness="1">
-            <StackPanel Orientation="Vertical">
-                <TextBlock Text="CONTROLS &amp; SHORTCUTS"
-                           FontSize="10" FontWeight="SemiBold"
-                           Foreground="#88FFFFFF"
-                           Margin="0,0,0,6" />
-                
-                <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,1"
-                           Text="• Hotkeys: [Q] View  |  [W] Move  |  [E] Turn  |  [R] Size" />
-                <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,1"
-                           Text="• Arrows: Pan scene (Translate X / Y)" />
-                <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,1"
-                           Text="• PageUp / PageDown: Translate along Z" />
-                <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,1"
-                           Text="• Left Drag [Move]: Translate X / Y" />
-                <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,1"
-                           Text="• Left Drag [Turn]: Rotate around centroid (Ox / Oy)" />
-                <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,1"
-                           Text="• Left Drag [Size]: Uniform scale around centroid" />
-                <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,1"
-                           Text="• Mouse Wheel: Translate along Z" />
-            </StackPanel>
+            <Expander x:Name="ControlsExpander"
+                      ExpandDirection="Up"
+                      IsExpanded="False"
+                      Focusable="False"
+                      Foreground="#CCCCCC"
+                      Expanded="OnControlsExpanderToggled"
+                      Collapsed="OnControlsExpanderToggled">
+                <Expander.Header>
+                    <TextBlock Text="Controls &amp; Shortcuts"
+                               FontSize="11" FontWeight="SemiBold"
+                               Foreground="#88FFFFFF"
+                               Cursor="Hand"
+                               PreviewMouseLeftButtonDown="OnControlsExpanderHeaderMouseDown" />
+                </Expander.Header>
+                <StackPanel Orientation="Vertical" Margin="0,8,0,2">
+                    <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
+                               Text="• Left Drag: Apply active tool / drag gizmo axis" />
+                    <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
+                               Text="• Mouse Wheel: Move along Z (Depth)" />
+                    <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
+                               Text="• Arrow keys: Pan object (X / Y)" />
+                </StackPanel>
+            </Expander>
         </Border>
     </Grid>
 </Window>
