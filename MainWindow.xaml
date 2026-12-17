@@ -8,7 +8,33 @@
         Title="3D Wireframe Graphics Engine" Height="720" Width="1280"
         Background="#1E1E1E"
         WindowStartupLocation="CenterScreen">
-    
+    <Window.Resources>
+        <Style TargetType="{x:Type Button}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="ButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#404040" />
+                                <Setter Property="Foreground" Value="#F2F2F2" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid Focusable="True">
         <!-- Main 3D Viewport -->
         <local:EngineViewport x:Name="Viewport" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
@@ -60,6 +86,140 @@
 
                 <Separator Background="#22FFFFFF" Margin="0,0,0,10" />
 
+                <StackPanel Orientation="Vertical" Margin="0,0,0,10">
+                    <TextBlock Text="EXAMPLE"
+                               FontSize="10" FontWeight="SemiBold"
+                               Foreground="#88FFFFFF" />
+                    <ComboBox x:Name="ExampleSelector"
+                              Margin="0,6,0,0" Padding="8,5"
+                              FontSize="12"
+                              Background="#2A2A2A" Foreground="#E0E0E0"
+                              BorderBrush="#44FFFFFF" BorderThickness="1">
+                        <ComboBox.Template>
+                            <ControlTemplate TargetType="{x:Type ComboBox}">
+                                <Grid>
+                                    <ToggleButton x:Name="DropDownToggle"
+                                                  Background="{TemplateBinding Background}"
+                                                  BorderBrush="{TemplateBinding BorderBrush}"
+                                                  BorderThickness="{TemplateBinding BorderThickness}"
+                                                  Foreground="{TemplateBinding Foreground}"
+                                                  Focusable="False"
+                                                  IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                                  ClickMode="Press">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border x:Name="ComboBoxButtonBorder"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                        CornerRadius="2">
+                                                    <Grid>
+                                                        <ContentPresenter IsHitTestVisible="False"
+                                                                          Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                                                          ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                                                          Margin="8,5,26,5"
+                                                                          VerticalAlignment="Center"
+                                                                          HorizontalAlignment="Left" />
+                                                        <Path Data="M 0 0 L 4 4 L 8 0 Z"
+                                                              Fill="{TemplateBinding Foreground}"
+                                                              Width="8" Height="4"
+                                                              Stretch="Fill"
+                                                              HorizontalAlignment="Right"
+                                                              VerticalAlignment="Center"
+                                                              Margin="0,0,9,0" />
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ComboBoxButtonBorder" Property="Background" Value="#404040" />
+                                                        <Setter Property="Foreground" Value="#F2F2F2" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                    <Popup x:Name="PART_Popup"
+                                           IsOpen="{TemplateBinding IsDropDownOpen}"
+                                           Placement="Bottom"
+                                           AllowsTransparency="True"
+                                           Focusable="False"
+                                           PopupAnimation="Fade">
+                                        <Border Background="#2A2A2A"
+                                                BorderBrush="#44FFFFFF"
+                                                BorderThickness="1"
+                                                MinWidth="{TemplateBinding ActualWidth}"
+                                                MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                            <ScrollViewer CanContentScroll="True"
+                                                          SnapsToDevicePixels="True">
+                                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                            </ScrollViewer>
+                                        </Border>
+                                    </Popup>
+                                </Grid>
+                            </ControlTemplate>
+                        </ComboBox.Template>
+                        <ComboBox.ItemContainerStyle>
+                            <Style TargetType="{x:Type ComboBoxItem}">
+                                <Setter Property="Background" Value="#2A2A2A" />
+                                <Setter Property="Foreground" Value="#E0E0E0" />
+                                <Setter Property="Padding" Value="8,5" />
+                                <Setter Property="BorderThickness" Value="1" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="{x:Type ComboBoxItem}">
+                                            <Border Background="{TemplateBinding Background}"
+                                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                                <Style.Triggers>
+                                    <Trigger Property="IsHighlighted" Value="True">
+                                        <Setter Property="Background" Value="#404040" />
+                                        <Setter Property="Foreground" Value="#F2F2F2" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="Background" Value="#007ACC" />
+                                        <Setter Property="BorderBrush" Value="#00BCD4" />
+                                        <Setter Property="Foreground" Value="White" />
+                                        <Setter Property="FontWeight" Value="Bold" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ComboBox.ItemContainerStyle>
+                    </ComboBox>
+                    <StackPanel x:Name="EllipsoidResolutionPanel" Margin="0,8,0,0">
+                        <TextBlock Text="SEGMENTS"
+                                   FontSize="10" FontWeight="SemiBold"
+                                   Foreground="#88FFFFFF" />
+                        <DockPanel Margin="0,3,0,0">
+                            <TextBlock x:Name="EllipsoidResolutionText"
+                                       DockPanel.Dock="Right" Margin="8,0,0,0"
+                                       FontFamily="Consolas" FontSize="12"
+                                       Foreground="#E0E0E0" Text="25" />
+                            <Slider x:Name="EllipsoidResolutionSlider"
+                                    Minimum="20" Maximum="100" Value="25"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    IsMoveToPointEnabled="True" Focusable="False" IsTabStop="False"
+                                    Foreground="#00BCD4" VerticalAlignment="Center"
+                                    ValueChanged="OnEllipsoidResolutionChanged" />
+                        </DockPanel>
+                    </StackPanel>
+                    <Button x:Name="BtnSectionAnimation"
+                            Content="Animate section"
+                            Margin="0,8,0,0" Padding="8,5"
+                            FontSize="12"
+                            Background="#2A2A2A" Foreground="#E0E0E0"
+                            BorderBrush="#44FFFFFF" BorderThickness="1"
+                            Click="OnSectionAnimationClick" />
+                </StackPanel>
+
+                <Separator Background="#22FFFFFF" Margin="0,0,0,10" />
+
                 <!-- Real-time Centroid Coordinates -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="G: " FontWeight="Bold" FontSize="13" Foreground="#00BCD4" />
@@ -96,7 +256,13 @@
                     <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
                                Text="• Mouse Wheel: Move along Z (Depth)" />
                     <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
-                               Text="• Arrow keys: Pan object (X / Y)" />
+                               Text="• Pan (X/Y): Arrow keys" />
+                    <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
+                               Text="• Rotate (X/Y): Shift + arrows" />
+                    <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
+                               Text="• Scale (X/Y): Ctrl + arrows" />
+                    <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#CCCCCC" Margin="0,2"
+                               Text="• Z axis (Up/Down): Alt = pan; Alt + Shift = rotate; Alt + Ctrl = scale" />
                 </StackPanel>
             </Expander>
         </Border>

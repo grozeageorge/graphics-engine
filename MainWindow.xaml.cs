@@ -19,6 +19,10 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        ExampleSelector.ItemsSource = Enum.GetValues<WireframeExample>();
+        ExampleSelector.SelectedItem = WireframeExample.Ellipsoid;
+        ExampleSelector.SelectionChanged += OnExampleSelectionChanged;
+
         Loaded += OnLoaded;
         KeyDown += OnWindowKeyDown;
         Viewport.SceneChanged += OnViewportSceneChanged;
@@ -35,11 +39,12 @@ public partial class MainWindow : Window
     {
         UpdateModeButtons();
         UpdateCentroidText();
+        UpdateSectionAnimationButton();
     }
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
-        if (Viewport.HandleKeyDown(e.Key))
+        if (Viewport.HandleKeyDown(e.Key, Keyboard.Modifiers, e.SystemKey))
         {
             UpdateModeButtons();
             UpdateCentroidText();
@@ -56,6 +61,44 @@ public partial class MainWindow : Window
             UpdateModeButtons();
             Viewport.Focus();
         }
+    }
+
+    private void OnExampleSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ExampleSelector.SelectedItem is WireframeExample example)
+        {
+            Viewport.InitializeScene(example, (int)EllipsoidResolutionSlider.Value);
+            EllipsoidResolutionPanel.Visibility = example == WireframeExample.House
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            Viewport.Focus();
+        }
+    }
+
+    private void OnEllipsoidResolutionChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        var resolution = (int)e.NewValue;
+        EllipsoidResolutionText.Text = resolution.ToString();
+
+        if (ExampleSelector.SelectedItem is WireframeExample example && example != WireframeExample.House)
+        {
+            Viewport.UpdateEllipsoidResolution(resolution);
+        }
+    }
+
+    private void OnSectionAnimationClick(object sender, RoutedEventArgs e)
+    {
+        if (Viewport.IsSectionAnimationRunning)
+        {
+            Viewport.StopSectionAnimation();
+        }
+        else
+        {
+            Viewport.StartSectionAnimation();
+        }
+
+        UpdateSectionAnimationButton();
+        Viewport.Focus();
     }
 
     private void OnControlsExpanderHeaderMouseDown(object sender, MouseButtonEventArgs e)
@@ -99,5 +142,12 @@ public partial class MainWindow : Window
         {
             CentroidText.Text = "(0.00, 0.00, 0.00)";
         }
+    }
+
+    private void UpdateSectionAnimationButton()
+    {
+        BtnSectionAnimation.Content = Viewport.IsSectionAnimationRunning
+            ? "Stop section animation"
+            : "Animate section";
     }
 }

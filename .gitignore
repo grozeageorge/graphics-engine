@@ -49,6 +49,9 @@ dotCover/
 .gemini/
 .agents/
 
+## Course PDFs
+courses/
+
 ## OS-generated files
 # Windows
 Thumbs.db

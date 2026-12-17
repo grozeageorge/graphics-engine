@@ -53,6 +53,19 @@ public class WireframeScene
     }
 
     /// <summary>
+    /// Replaces the mesh geometry while retaining the scene's current transformations.
+    /// </summary>
+    /// <param name="vertices">The replacement vertices.</param>
+    /// <param name="edges">The replacement edge connections.</param>
+    public void ReplaceGeometry(List<Vector3> vertices, List<(int StartIndex, int EndIndex)> edges)
+    {
+        _vertices.Clear();
+        _vertices.AddRange(vertices);
+        Edges.Clear();
+        Edges.AddRange(edges);
+    }
+
+    /// <summary>
     /// Projects a single 3D point in world space onto the 2D screen plane (z = 0) using perspective projection,
     /// inverting the Y-axis to match standard top-left screen coordinates.
     /// </summary>

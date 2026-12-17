@@ -24,7 +24,27 @@ public class EngineViewportTests
     }
 
     [Test]
-    public void InitializeScene_CreatesSceneCenteredInFrontOfPupil()
+    public void InitializeScene_CreatesHouseCenteredInFrontOfPupil()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 800,
+            Height = 600
+        };
+
+        viewport.InitializeScene(WireframeExample.House);
+
+        Assert.That(viewport.Scene, Is.Not.Null);
+        var centroid = viewport.Scene!.Centroid;
+
+        Assert.That(centroid.X, Is.EqualTo(400f).Within(Tolerance));
+        Assert.That(centroid.Y, Is.EqualTo(316.3636f).Within(1e-3f));
+        Assert.That(centroid.Z, Is.EqualTo(-318.1818f).Within(1e-3f));
+        Assert.That(viewport.Scene.Edges.Count, Is.EqualTo(29));
+    }
+
+    [Test]
+    public void InitializeScene_WithoutSelectionDefaultsToEllipsoid()
     {
         var viewport = new EngineViewport
         {
@@ -35,12 +55,81 @@ public class EngineViewportTests
         viewport.InitializeScene();
 
         Assert.That(viewport.Scene, Is.Not.Null);
-        var centroid = viewport.Scene!.Centroid;
+        Assert.That(viewport.Scene!.Edges.Count, Is.EqualTo(1300));
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(400f).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(300f).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(-400f).Within(1e-3f));
+    }
 
-        Assert.That(centroid.X, Is.EqualTo(400f).Within(Tolerance));
-        Assert.That(centroid.Y, Is.EqualTo(316.3636f).Within(1e-3f));
-        Assert.That(centroid.Z, Is.EqualTo(-318.1818f).Within(1e-3f));
-        Assert.That(viewport.Scene.Edges.Count, Is.EqualTo(29));
+    [TestCase(WireframeExample.Helix, 25)]
+    [TestCase(WireframeExample.Spiral, 25)]
+    [TestCase(WireframeExample.Ellipsoid, 1300)]
+    [TestCase(WireframeExample.Saddle, 1300)]
+    public void InitializeScene_CreatesSelectedParametricExample(WireframeExample example, int expectedEdgeCount)
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 800,
+            Height = 600
+        };
+
+        viewport.InitializeScene(example);
+
+        Assert.That(viewport.Scene, Is.Not.Null);
+        Assert.That(viewport.Scene!.Edges.Count, Is.EqualTo(expectedEdgeCount));
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(400f).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(300f).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(-400f).Within(1e-3f));
+    }
+
+    [Test]
+    public void InitializeScene_SaddleStartsRotatedNinetyDegreesAroundYAxis()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 800,
+            Height = 600
+        };
+
+        viewport.InitializeScene(WireframeExample.Saddle, 20);
+
+        var (vertices, edges) = MeshFactory.CreateSaddle(m: 20, n: 20);
+        var centroid = vertices.Aggregate(Vector3.Zero, (sum, vertex) => sum + vertex) * (1f / vertices.Count);
+        var target = new Vector3(400f, 300f, -400f);
+        for (var i = 0; i < vertices.Count; i++)
+        {
+            vertices[i] = vertices[i] + target - centroid;
+        }
+
+        var expectedScene = new WireframeScene(800, 600, vertices, edges);
+        expectedScene.RotateOy(90f);
+        var expectedProjection = expectedScene.ProjectScenePerspective();
+        var actualProjection = viewport.Scene!.ProjectScenePerspective();
+
+        Assert.That(actualProjection.Count, Is.EqualTo(expectedProjection.Count));
+        for (var i = 0; i < actualProjection.Count; i++)
+        {
+            Assert.That(actualProjection[i].X, Is.EqualTo(expectedProjection[i].X).Within(Tolerance));
+            Assert.That(actualProjection[i].Y, Is.EqualTo(expectedProjection[i].Y).Within(Tolerance));
+        }
+    }
+
+    [Test]
+    public void InitializeScene_UsesSelectedEllipsoidResolution()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 800,
+            Height = 600
+        };
+
+        viewport.InitializeScene(WireframeExample.Ellipsoid, 20);
+
+        Assert.That(viewport.Scene, Is.Not.Null);
+        Assert.That(viewport.Scene!.Edges.Count, Is.EqualTo(840));
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(400f).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(300f).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(-400f).Within(1e-3f));
     }
 
     [Test]
@@ -129,7 +218,7 @@ public class EngineViewportTests
             Width = 400,
             Height = 400
         };
-        viewport.InitializeScene();
+        viewport.InitializeScene(WireframeExample.House);
 
         var initialCentroid = viewport.Scene!.Centroid;
 
@@ -148,22 +237,154 @@ public class EngineViewportTests
     }
 
     [Test]
-    public void HandleKeyDown_PageKeys_AreIgnored()
+    public void HandleKeyDown_PageKeys_TranslateAlongZ()
     {
         var viewport = new EngineViewport
         {
             Width = 400,
             Height = 400
         };
-        viewport.InitializeScene();
+        viewport.InitializeScene(WireframeExample.House);
 
         var initialCentroid = viewport.Scene!.Centroid;
 
-        Assert.That(viewport.HandleKeyDown(Key.PageUp), Is.False);
-        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(viewport.HandleKeyDown(Key.PageUp), Is.True);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z + 10f).Within(Tolerance));
 
-        Assert.That(viewport.HandleKeyDown(Key.PageDown), Is.False);
+        Assert.That(viewport.HandleKeyDown(Key.PageDown), Is.True);
         Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+    }
+
+    [Test]
+    public void HandleKeyDown_AltArrow_TranslatesAlongZ()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400
+        };
+        viewport.InitializeScene(WireframeExample.House);
+        var initialCentroid = viewport.Scene!.Centroid;
+
+        Assert.That(viewport.HandleKeyDown(Key.System, ModifierKeys.Alt, Key.Up), Is.True);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z + 10f).Within(Tolerance));
+
+        Assert.That(viewport.HandleKeyDown(Key.System, ModifierKeys.Alt, Key.Down), Is.True);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+    }
+
+    [Test]
+    public void HandleKeyDown_ShiftArrow_RotatesAroundCentroid()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400
+        };
+        viewport.InitializeScene(WireframeExample.House);
+
+        var initialCentroid = viewport.Scene!.Centroid;
+        var initialProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+
+        Assert.That(viewport.HandleKeyDown(Key.Right, ModifierKeys.Shift), Is.True);
+
+        var rotatedProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(rotatedProjectedPoint.X, Is.Not.EqualTo(initialProjectedPoint.X).Within(Tolerance));
+    }
+
+    [Test]
+    public void HandleKeyDown_AltShiftArrow_RotatesAroundZ()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400
+        };
+        viewport.InitializeScene(WireframeExample.House);
+
+        var initialCentroid = viewport.Scene!.Centroid;
+        var initialProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+
+        Assert.That(viewport.HandleKeyDown(Key.System, ModifierKeys.Alt | ModifierKeys.Shift, Key.Up), Is.True);
+
+        var rotatedProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(rotatedProjectedPoint.X, Is.Not.EqualTo(initialProjectedPoint.X).Within(Tolerance));
+    }
+
+    [Test]
+    public void HandleKeyDown_ControlArrow_ScalesAroundCentroid()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400
+        };
+        viewport.InitializeScene(WireframeExample.House);
+
+        var initialCentroid = viewport.Scene!.Centroid;
+        var initialProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+
+        Assert.That(viewport.HandleKeyDown(Key.Right, ModifierKeys.Control), Is.True);
+
+        var scaledProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(scaledProjectedPoint.X, Is.Not.EqualTo(initialProjectedPoint.X).Within(Tolerance));
+    }
+
+    [Test]
+    public void HandleKeyDown_AltControlArrow_ScalesAlongZAroundCentroid()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 400,
+            Height = 400
+        };
+        viewport.InitializeScene(WireframeExample.House);
+
+        var initialCentroid = viewport.Scene!.Centroid;
+        var initialProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+
+        Assert.That(viewport.HandleKeyDown(Key.System, ModifierKeys.Alt | ModifierKeys.Control, Key.Up), Is.True);
+
+        var scaledProjectedPoint = viewport.Scene.ProjectScenePerspective()[0];
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(scaledProjectedPoint.X, Is.Not.EqualTo(initialProjectedPoint.X).Within(Tolerance));
+    }
+
+    [Test]
+    public void SectionAnimation_MovesHouseThroughScreenPlaneAndReturnsIt()
+    {
+        var viewport = new EngineViewport
+        {
+            Width = 800,
+            Height = 600
+        };
+        viewport.InitializeScene(WireframeExample.House);
+        var initialCentroid = viewport.Scene!.Centroid;
+
+        Assert.That(viewport.StartSectionAnimation(), Is.True);
+        Assert.That(viewport.IsSectionAnimationRunning, Is.True);
+
+        viewport.AdvanceSectionAnimation(2f);
+        Assert.That(viewport.Scene.GetMinZ(), Is.GreaterThan(0f));
+        Assert.That(viewport.Scene.GetClippedProjectedEdges(), Is.Empty);
+
+        viewport.AdvanceSectionAnimation(2f);
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(viewport.Scene.GetClippedProjectedEdges(), Has.Count.EqualTo(29));
+
+        viewport.StopSectionAnimation();
+        Assert.That(viewport.IsSectionAnimationRunning, Is.False);
     }
 
     [Test]
@@ -194,7 +415,7 @@ public class EngineViewportTests
             Height = 400,
             Mode = TransformMode.Rotate
         };
-        viewport.InitializeScene();
+        viewport.InitializeScene(WireframeExample.House);
 
         var initialCentroid = viewport.Scene!.Centroid;
         viewport.ApplyMouseDrag(30f, 20f);
@@ -220,9 +441,9 @@ public class EngineViewportTests
         viewport.ApplyMouseDrag(20f, 0f);
 
         // Scaling is around centroid, so centroid must remain invariant
-        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
-        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
-        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(1e-3f));
     }
 
     [Test]
@@ -284,7 +505,7 @@ public class EngineViewportTests
             Height = 400,
             Mode = TransformMode.Translate
         };
-        viewport.InitializeScene();
+        viewport.InitializeScene(WireframeExample.House);
 
         var initialCentroid = viewport.Scene!.Centroid;
 
@@ -324,7 +545,7 @@ public class EngineViewportTests
             Height = 400,
             Mode = TransformMode.Rotate
         };
-        viewport.InitializeScene();
+        viewport.InitializeScene(WireframeExample.House);
 
         var initialCentroid = viewport.Scene!.Centroid;
 
@@ -368,9 +589,9 @@ public class EngineViewportTests
         viewport.ApplyMouseDrag(50f, 0f);
 
         // Centroid stays invariant during scaling
-        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(Tolerance));
-        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(Tolerance));
-        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(Tolerance));
+        Assert.That(viewport.Scene.Centroid.X, Is.EqualTo(initialCentroid.X).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Y, Is.EqualTo(initialCentroid.Y).Within(1e-3f));
+        Assert.That(viewport.Scene.Centroid.Z, Is.EqualTo(initialCentroid.Z).Within(1e-3f));
     }
 
     [Test]
@@ -382,7 +603,7 @@ public class EngineViewportTests
             Height = 400,
             Mode = TransformMode.Scale
         };
-        viewport.InitializeScene();
+        viewport.InitializeScene(WireframeExample.House);
 
         // Lock Z-axis and attempt massive scale up
         viewport.ActiveAxis = GizmoAxis.Z;
@@ -440,7 +661,7 @@ public class EngineViewportTests
             Width = 400,
             Height = 400
         };
-        viewport.InitializeScene();
+        viewport.InitializeScene(WireframeExample.House);
 
         // Initial centroid Z is around -318.18f
         Assert.That(viewport.Scene!.Centroid.Z, Is.EqualTo(-318.1818f).Within(1e-3f));

@@ -36,9 +36,9 @@ public static class LineClipper
         }
         else
         {
-            // end is behind the screen: keep end, clip start to C
-            clippedStart = end;
-            clippedEnd = c;
+            // start is in front of the screen: clip start to C and keep end
+            clippedStart = c;
+            clippedEnd = end;
         }
 
         return true;

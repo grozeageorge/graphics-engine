@@ -1,6 +1,7 @@
 ﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace graphics_engine;
 
@@ -14,6 +15,24 @@ public class EngineViewport : FrameworkElement
     private const float DefaultCubeZ = -400f;
     private const float KeyPanStep = 10f;
     private const float WheelZStep = 25f;
+    private const float KeyboardRotationStep = 5f;
+    private const float KeyboardScaleFactor = 1.1f;
+    private const float SectionAnimationSpeed = 300f;
+
+    /// <summary>
+    /// The minimum number of segments available for generated examples.
+    /// </summary>
+    public const int MinEllipsoidResolution = 20;
+
+    /// <summary>
+    /// The maximum number of segments available for generated examples.
+    /// </summary>
+    public const int MaxEllipsoidResolution = 100;
+
+    /// <summary>
+    /// The default number of segments for generated examples.
+    /// </summary>
+    public const int DefaultEllipsoidResolution = 25;
 
     /// <summary>
     /// The maximum allowed Z position for the scene centroid (strictly behind the screen z &lt; 0)
@@ -23,7 +42,15 @@ public class EngineViewport : FrameworkElement
 
     private readonly DrawingVisual _drawingVisual = new();
     private readonly TransformGizmo _gizmo = new();
+    private readonly DispatcherTimer _sectionAnimationTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(16)
+    };
     private WireframeScene? _scene;
+    private float _sectionAnimationOffset;
+    private float _sectionAnimationTargetOffset;
+    private float _sectionAnimationDirection;
+    private WireframeExample? _currentExample;
 
     private bool _isDragging;
     private Point _lastMousePosition;
@@ -34,6 +61,11 @@ public class EngineViewport : FrameworkElement
     /// Occurs when the scene transforms change or the viewport re-renders, providing updated centroid information.
     /// </summary>
     public event EventHandler? SceneChanged;
+
+    /// <summary>
+    /// Gets whether the scene is currently moving through the screen plane for the clipping demonstration.
+    /// </summary>
+    public bool IsSectionAnimationRunning { get; private set; }
 
     /// <summary>
     /// Identifies the <see cref="Mode"/> dependency property.
@@ -96,6 +128,7 @@ public class EngineViewport : FrameworkElement
         get => _scene;
         set
         {
+            StopSectionAnimation();
             _scene = value;
             RenderFrame();
             SceneChanged?.Invoke(this, EventArgs.Empty);
@@ -118,7 +151,9 @@ public class EngineViewport : FrameworkElement
         AddVisualChild(_drawingVisual);
         AddLogicalChild(_drawingVisual);
 
+        _sectionAnimationTimer.Tick += OnSectionAnimationTick;
         Loaded += (_, _) => EnsureSceneInitialized();
+        Unloaded += (_, _) => StopSectionAnimation();
         SizeChanged += OnSizeChanged;
     }
 
@@ -165,25 +200,122 @@ public class EngineViewport : FrameworkElement
     }
 
     /// <summary>
-    /// Handles keyboard hotkeys for mode switching and scene translation.
+    /// Handles keyboard hotkeys and scene transformations.
     /// </summary>
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
 
-        if (HandleKeyDown(e.Key))
+        if (HandleKeyDown(e.Key, Keyboard.Modifiers, e.SystemKey))
         {
             e.Handled = true;
         }
     }
 
     /// <summary>
-    /// Processes a key press for hotkey switching and keyboard navigation.
+    /// Processes a key press for hotkey switching, keyboard navigation, and scene transformations.
     /// </summary>
     /// <param name="key">The key pressed.</param>
     /// <returns><c>true</c> if the key was handled; otherwise, <c>false</c>.</returns>
-    public bool HandleKeyDown(Key key)
+    public bool HandleKeyDown(Key key) => HandleKeyDown(key, ModifierKeys.None);
+
+    /// <summary>
+    /// Processes a key press with modifiers for keyboard scene transformations.
+    /// </summary>
+    /// <param name="key">The key pressed.</param>
+    /// <param name="modifiers">The active keyboard modifiers.</param>
+    /// <returns><c>true</c> if the key was handled; otherwise, <c>false</c>.</returns>
+    public bool HandleKeyDown(Key key, ModifierKeys modifiers)
     {
+        if (_scene != null && modifiers == (ModifierKeys.Alt | ModifierKeys.Shift))
+        {
+            switch (key)
+            {
+                case Key.Up:
+                    ApplyKeyboardTransform(scene => scene.RotateOz(KeyboardRotationStep));
+                    return true;
+                case Key.Down:
+                    ApplyKeyboardTransform(scene => scene.RotateOz(-KeyboardRotationStep));
+                    return true;
+            }
+        }
+
+        if (_scene != null && modifiers == (ModifierKeys.Alt | ModifierKeys.Control))
+        {
+            switch (key)
+            {
+                case Key.Up:
+                    ApplyKeyboardTransform(scene => scene.Scale(1f, 1f, KeyboardScaleFactor));
+                    return true;
+                case Key.Down:
+                    ApplyKeyboardTransform(scene => scene.Scale(1f, 1f, MathF.Pow(KeyboardScaleFactor, -1f)));
+                    return true;
+            }
+        }
+
+        if (_scene != null && modifiers == ModifierKeys.Alt)
+        {
+            switch (key)
+            {
+                case Key.Up:
+                    TranslateScene(0f, 0f, KeyPanStep);
+                    return true;
+                case Key.Down:
+                    TranslateScene(0f, 0f, -KeyPanStep);
+                    return true;
+            }
+        }
+
+        if (_scene != null && modifiers == ModifierKeys.Shift)
+        {
+            switch (key)
+            {
+                case Key.Left:
+                    ApplyKeyboardTransform(scene => scene.RotateOy(-KeyboardRotationStep));
+                    return true;
+                case Key.Right:
+                    ApplyKeyboardTransform(scene => scene.RotateOy(KeyboardRotationStep));
+                    return true;
+                case Key.Up:
+                    ApplyKeyboardTransform(scene => scene.RotateOx(KeyboardRotationStep));
+                    return true;
+                case Key.Down:
+                    ApplyKeyboardTransform(scene => scene.RotateOx(-KeyboardRotationStep));
+                    return true;
+                case Key.PageUp:
+                    ApplyKeyboardTransform(scene => scene.RotateOz(KeyboardRotationStep));
+                    return true;
+                case Key.PageDown:
+                    ApplyKeyboardTransform(scene => scene.RotateOz(-KeyboardRotationStep));
+                    return true;
+            }
+        }
+
+        if (_scene != null && modifiers == ModifierKeys.Control)
+        {
+            switch (key)
+            {
+                case Key.Left:
+                    ApplyKeyboardTransform(scene => scene.Scale(MathF.Pow(KeyboardScaleFactor, -1f), 1f, 1f));
+                    return true;
+                case Key.Right:
+                    ApplyKeyboardTransform(scene => scene.Scale(KeyboardScaleFactor, 1f, 1f));
+                    return true;
+                case Key.Down:
+                    ApplyKeyboardTransform(scene => scene.Scale(1f, MathF.Pow(KeyboardScaleFactor, -1f), 1f));
+                    return true;
+                case Key.Up:
+                    ApplyKeyboardTransform(scene => scene.Scale(1f, KeyboardScaleFactor, 1f));
+                    return true;
+                case Key.PageDown:
+                    ApplyKeyboardTransform(scene => scene.Scale(1f, 1f, MathF.Pow(KeyboardScaleFactor, -1f)));
+                    return true;
+                case Key.PageUp:
+                    ApplyKeyboardTransform(scene => scene.Scale(1f, 1f, KeyboardScaleFactor));
+                    return true;
+            }
+        }
+
         switch (key)
         {
             case Key.Q:
@@ -200,6 +332,25 @@ public class EngineViewport : FrameworkElement
 
             case Key.R:
                 Mode = TransformMode.Scale;
+                return true;
+
+            case Key.Add:
+            case Key.OemPlus:
+                ApplyKeyboardTransform(scene => scene.Scale(KeyboardScaleFactor, KeyboardScaleFactor, KeyboardScaleFactor));
+                return true;
+
+            case Key.Subtract:
+            case Key.OemMinus:
+                var scaleDown = MathF.Pow(KeyboardScaleFactor, -1f);
+                ApplyKeyboardTransform(scene => scene.Scale(scaleDown, scaleDown, scaleDown));
+                return true;
+
+            case Key.PageUp:
+                TranslateScene(0f, 0f, KeyPanStep);
+                return true;
+
+            case Key.PageDown:
+                TranslateScene(0f, 0f, -KeyPanStep);
                 return true;
 
             case Key.Left:
@@ -221,6 +372,30 @@ public class EngineViewport : FrameworkElement
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Processes a key press, resolving system keys used for Alt-modified input.
+    /// </summary>
+    /// <param name="key">The key reported by the keyboard event.</param>
+    /// <param name="modifiers">The active keyboard modifiers.</param>
+    /// <param name="systemKey">The key reported alongside <see cref="Key.System"/>.</param>
+    /// <returns><c>true</c> if the key was handled; otherwise, <c>false</c>.</returns>
+    public bool HandleKeyDown(Key key, ModifierKeys modifiers, Key systemKey)
+    {
+        return HandleKeyDown(key == Key.System ? systemKey : key, modifiers);
+    }
+
+    private void ApplyKeyboardTransform(Action<WireframeScene> transform)
+    {
+        if (_scene == null)
+        {
+            return;
+        }
+
+        transform(_scene);
+        RenderFrame();
+        SceneChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -499,10 +674,22 @@ public class EngineViewport : FrameworkElement
     }
 
     /// <summary>
-    /// Initializes or resets the <see cref="WireframeScene"/> with a default cube centered in front of the viewer pupil.
+    /// Initializes or resets the <see cref="WireframeScene"/> with the selected parametric example.
     /// </summary>
-    public void InitializeScene()
+    /// <param name="example">The parametric example to display.</param>
+    /// <param name="ellipsoidResolution">The segment count used to generate the selected example.</param>
+    public void InitializeScene(
+        WireframeExample example = WireframeExample.Ellipsoid,
+        int ellipsoidResolution = DefaultEllipsoidResolution)
     {
+        StopSectionAnimation();
+
+        if (example != WireframeExample.House &&
+            ellipsoidResolution is < MinEllipsoidResolution or > MaxEllipsoidResolution)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ellipsoidResolution));
+        }
+
         var width = GetCurrentWidth();
         var height = GetCurrentHeight();
 
@@ -511,19 +698,185 @@ public class EngineViewport : FrameworkElement
             return;
         }
 
-        var (vertices, edges) = MeshFactory.CreateHouse(
-            width / 2f,
-            height / 2f,
-            DefaultCubeZ,
-            200f,
-            160f,
-            300f
-        );
+        var (vertices, edges) = example switch
+        {
+            WireframeExample.House => MeshFactory.CreateHouse(width / 2f, height / 2f, -400f, 180f, 160f, 300f),
+            WireframeExample.Helix => MeshFactory.CreateHelix(numSegments: ellipsoidResolution),
+            WireframeExample.Spiral => MeshFactory.CreateSpiral(numSegments: ellipsoidResolution),
+            WireframeExample.Ellipsoid => MeshFactory.CreateEllipsoid(
+                m: ellipsoidResolution,
+                n: ellipsoidResolution),
+            WireframeExample.Saddle => MeshFactory.CreateSaddle(m: ellipsoidResolution, n: ellipsoidResolution),
+            _ => throw new ArgumentOutOfRangeException(nameof(example), example, null)
+        };
+
+        if (example != WireframeExample.House)
+        {
+            CenterVertices(vertices, new Vector3(width / 2f, height / 2f, -400f));
+        }
 
         _scene = new WireframeScene(width, height, vertices, edges);
+        if (example == WireframeExample.Saddle)
+        {
+            _scene.RotateOy(90f);
+        }
+
+        _currentExample = example;
         RenderFrame();
         SceneChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>
+    /// Updates the selected generated mesh density without discarding its current transformations.
+    /// </summary>
+    /// <param name="resolution">The number of segments used in each direction.</param>
+    public void UpdateEllipsoidResolution(int resolution)
+    {
+        if (resolution is < MinEllipsoidResolution or > MaxEllipsoidResolution)
+        {
+            throw new ArgumentOutOfRangeException(nameof(resolution));
+        }
+
+        if (_scene == null || _currentExample == null)
+        {
+            InitializeScene(WireframeExample.Ellipsoid, resolution);
+            return;
+        }
+
+        if (_currentExample == WireframeExample.House)
+        {
+            return;
+        }
+
+        var width = GetCurrentWidth();
+        var height = GetCurrentHeight();
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        var (vertices, edges) = _currentExample switch
+        {
+            WireframeExample.Helix => MeshFactory.CreateHelix(numSegments: resolution),
+            WireframeExample.Spiral => MeshFactory.CreateSpiral(numSegments: resolution),
+            WireframeExample.Ellipsoid => MeshFactory.CreateEllipsoid(m: resolution, n: resolution),
+            WireframeExample.Saddle => MeshFactory.CreateSaddle(m: resolution, n: resolution),
+            _ => throw new ArgumentOutOfRangeException(nameof(_currentExample), _currentExample, null)
+        };
+        CenterVertices(vertices, new Vector3(width / 2f, height / 2f, -400f));
+        _scene.ReplaceGeometry(vertices, edges);
+        RenderFrame();
+        SceneChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static void CenterVertices(List<Vector3> vertices, Vector3 target)
+    {
+        if (vertices.Count == 0)
+        {
+            return;
+        }
+
+        var centroid = Vector3.Zero;
+        foreach (var vertex in vertices)
+        {
+            centroid += vertex;
+        }
+
+        var offset = target - centroid * (1f / vertices.Count);
+        for (var i = 0; i < vertices.Count; i++)
+        {
+            vertices[i] += offset;
+        }
+    }
+
+    /// <summary>
+    /// Starts animating the scene through the screen plane so its clipped wireframe can be observed.
+    /// </summary>
+    /// <returns><c>true</c> if the animation was started; otherwise, <c>false</c>.</returns>
+    public bool StartSectionAnimation()
+    {
+        if (_scene == null || IsSectionAnimationRunning)
+        {
+            return false;
+        }
+
+        var minZ = _scene.GetMinZ();
+        var maxZ = _scene.GetMaxZ();
+        _sectionAnimationTargetOffset = minZ < 0f ? 1f - minZ : -1f - maxZ;
+
+        if (_sectionAnimationTargetOffset > 0f)
+        {
+            _sectionAnimationTargetOffset = MathF.Min(
+                _sectionAnimationTargetOffset,
+                MaxCentroidZ - _scene.Centroid.Z);
+        }
+
+        if (MathF.Abs(_sectionAnimationTargetOffset) < 0.001f)
+        {
+            return false;
+        }
+
+        _sectionAnimationOffset = 0f;
+        _sectionAnimationDirection = MathF.Sign(_sectionAnimationTargetOffset);
+        IsSectionAnimationRunning = true;
+        _sectionAnimationTimer.Start();
+        SceneChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// Stops the screen-plane clipping demonstration animation.
+    /// </summary>
+    public void StopSectionAnimation()
+    {
+        if (!IsSectionAnimationRunning)
+        {
+            return;
+        }
+
+        _sectionAnimationTimer.Stop();
+        IsSectionAnimationRunning = false;
+        SceneChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Advances the section animation by the specified elapsed time.
+    /// </summary>
+    /// <param name="elapsedSeconds">Elapsed time in seconds.</param>
+    public void AdvanceSectionAnimation(float elapsedSeconds)
+    {
+        if (!IsSectionAnimationRunning || _scene == null || !float.IsFinite(elapsedSeconds) || elapsedSeconds <= 0f)
+        {
+            return;
+        }
+
+        var nextOffset = _sectionAnimationOffset + _sectionAnimationDirection * SectionAnimationSpeed * elapsedSeconds;
+        var reachedTarget = _sectionAnimationTargetOffset > 0f
+            ? _sectionAnimationDirection > 0f && nextOffset >= _sectionAnimationTargetOffset
+            : _sectionAnimationDirection < 0f && nextOffset <= _sectionAnimationTargetOffset;
+        var reachedStart = _sectionAnimationTargetOffset > 0f
+            ? _sectionAnimationDirection < 0f && nextOffset <= 0f
+            : _sectionAnimationDirection > 0f && nextOffset >= 0f;
+
+        if (reachedTarget)
+        {
+            nextOffset = _sectionAnimationTargetOffset;
+            _sectionAnimationDirection = -_sectionAnimationDirection;
+        }
+        else if (reachedStart)
+        {
+            nextOffset = 0f;
+            _sectionAnimationDirection = -_sectionAnimationDirection;
+        }
+
+        _scene.Translate(0f, 0f, nextOffset - _sectionAnimationOffset);
+        _sectionAnimationOffset = nextOffset;
+        RenderFrame();
+        SceneChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnSectionAnimationTick(object? sender, EventArgs e) =>
+        AdvanceSectionAnimation((float)_sectionAnimationTimer.Interval.TotalSeconds);
 
     /// <summary>
     /// Renders the current frame immediately into the underlying <see cref="DrawingVisual"/>.
